@@ -50,6 +50,48 @@ export class Conversations {
         }, options);
     }
     /**
+     * List a conversation's elicitations
+     *
+     * @example
+     * ```ts
+     * const page = await client.conversations.listElicitations('_123');
+     * for await (const item of page) {
+     *   // auto-fetches every page
+     * }
+     * ```
+     */
+    async listElicitations(id, params, options) {
+        const _base = snapshotParams(params);
+        const response = await this._client.request({ method: 'GET', path: `/v1/conversations/${pathSegment('id', id)}/elicitations`, query: { limit: params?.limit, cursor: params?.cursor, state: params?.state, toolCallId: params?.toolCallId } }, options);
+        return new Page(response.items ?? [], response.pagination?.nextCursor, (cursor) => this.listElicitations(id, { ..._base, cursor: cursor }, options));
+    }
+    /**
+     * Get an elicitation
+     *
+     * @example
+     * ```ts
+     * const widgetElicitation = await client.conversations.retrieveElicitation('_123', { elicitationId: 'elicitation_123' });
+     * ```
+     */
+    retrieveElicitation(id, params, options) {
+        return this._client.requestAPI(() => {
+            return { method: 'GET', path: `/v1/conversations/${pathSegment('id', id)}/elicitations/${pathSegment('elicitationId', params.elicitationId)}` };
+        }, options);
+    }
+    /**
+     * Respond to an elicitation
+     *
+     * @example
+     * ```ts
+     * const widgetElicitation = await client.conversations.respondToElicitation('_123', { elicitationId: 'elicitation_123', action: 'WIDGET_ELICITATION_ACTION_ACCEPT' });
+     * ```
+     */
+    respondToElicitation(id, params, options) {
+        return this._client.requestAPI(() => {
+            return { method: 'POST', path: `/v1/conversations/${pathSegment('id', id)}/elicitations/${pathSegment('elicitationId', params.elicitationId)}:respond`, body: { action: params.action, content: params.content } };
+        }, options);
+    }
+    /**
      * List conversation events
      *
      * @example

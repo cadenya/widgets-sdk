@@ -134,6 +134,13 @@ export interface ListConversationsResponse {
     pagination?: Page;
 }
 /**
+ * List elicitations response.
+ */
+export interface ListElicitationsResponse {
+    items: Array<WidgetElicitation>;
+    pagination?: Page;
+}
+/**
  * List queued messages response. Ordered oldest first.
  */
 export interface ListQueuedMessagesResponse {
@@ -182,6 +189,34 @@ export interface RenewWidgetSessionRequest {
      *  session resolved from the bearer token; never authorizes access by itself.
      */
     workspaceId?: string;
+}
+/**
+ * The responder's choice.
+ */
+export type RespondToElicitationRequestAction = 'WIDGET_ELICITATION_ACTION_UNSPECIFIED' | 'WIDGET_ELICITATION_ACTION_ACCEPT' | 'WIDGET_ELICITATION_ACTION_DECLINE' | 'WIDGET_ELICITATION_ACTION_CANCEL';
+/**
+ * Respond to elicitation request. Responds to a toolElicitationRequested
+ *  event.
+ */
+export interface RespondToElicitationRequest {
+    /**
+     * Conversation ID.
+     */
+    id?: string;
+    /**
+     * The elicitation to respond to, from the toolElicitationRequested event.
+     */
+    elicitationId?: string;
+    /**
+     * The responder's choice.
+     */
+    action: RespondToElicitationRequestAction;
+    /**
+     * The input to submit. Required when action is
+     *  WIDGET_ELICITATION_ACTION_ACCEPT and must match the elicitation's
+     *  requested schema. Must be unset for any other action.
+     */
+    content?: Record<string, unknown>;
 }
 /**
  * Set tool call content request. Lets the embedding page supply the result
@@ -331,6 +366,64 @@ export interface WidgetConversation {
      */
     lastActiveAt?: string;
 }
+export type WidgetElicitationState = 'WIDGET_ELICITATION_STATE_UNSPECIFIED' | 'WIDGET_ELICITATION_STATE_CREATED' | 'WIDGET_ELICITATION_STATE_PENDING' | 'WIDGET_ELICITATION_STATE_RESPONDED' | 'WIDGET_ELICITATION_STATE_EXPIRED' | 'WIDGET_ELICITATION_STATE_CANCELLED';
+/**
+ * WidgetElicitation is one request for input that a tool made while it was
+ *  running. The tool waits until every elicitation of its current turn has a
+ *  response, then continues with the responses.
+ */
+export interface WidgetElicitation {
+    /**
+     * Elicitation ID; pass it to the respond endpoint.
+     */
+    id: string;
+    /**
+     * The tool call that is waiting on this elicitation.
+     */
+    toolCallId: string;
+    /**
+     * Which round of the tool call this elicitation belongs to, starting at 1.
+     *  A tool may ask again after it receives the responses of a round.
+     */
+    turnSequence: number;
+    /**
+     * The tool's own identifier for this request within its round. Sort by it
+     *  for a stable order when a round has several elicitations.
+     */
+    requestKey: string;
+    /**
+     * The prompt to show the responder.
+     */
+    message: string;
+    /**
+     * A JSON schema of the input to collect. It has top-level properties only.
+     */
+    requestedSchema?: Record<string, unknown>;
+    state: WidgetElicitationState;
+    /**
+     * The response, set once the elicitation is responded.
+     */
+    response?: WidgetElicitationResponse;
+    createdAt: string;
+    /**
+     * When the elicitation expires if it has no response.
+     */
+    expiresAt?: string;
+}
+export type WidgetElicitationResponseAction = 'WIDGET_ELICITATION_ACTION_UNSPECIFIED' | 'WIDGET_ELICITATION_ACTION_ACCEPT' | 'WIDGET_ELICITATION_ACTION_DECLINE' | 'WIDGET_ELICITATION_ACTION_CANCEL';
+/**
+ * WidgetElicitationResponse is what the responder chose and submitted.
+ */
+export interface WidgetElicitationResponse {
+    action: WidgetElicitationResponseAction;
+    /**
+     * The submitted input. Set only when action is
+     *  WIDGET_ELICITATION_ACTION_ACCEPT and the response was made in a widget
+     *  session of this conversation. A response made elsewhere, for example by
+     *  an operator, reports its action alone.
+     */
+    content?: Record<string, unknown>;
+}
 /**
  * WidgetErrorEvent reports a visitor-safe conversation error. The message is
  *  sanitized; internal error detail never reaches the widget.
@@ -343,13 +436,33 @@ export interface WidgetErrorEvent {
  *  conversation event variants — same granularity, same discriminator names —
  *  with slimmed messages holding exactly what a widget UI needs. Internal
  *  events map to these through an explicit, exhaustive server-side projection;
- *  internal-only types (context compaction, memory reads, sub-agent
- *  bookkeeping) have no widget variant and are dropped. Nothing here carries
+ *  internal-only types (context compaction, memory reads) have no widget
+ *  variant and are dropped. Nothing here carries
  *  tool configuration, server identities, operator details, or internal error
  *  strings. Tool arguments cross this boundary only when an enabled tool set
- *  overlay explicitly opts the matching tool in.
+ *  rule, or the tool itself, explicitly opts the tool in.
  */
-export type WidgetEvent = WidgetEvent_UserMessage | WidgetEvent_AssistantMessage | WidgetEvent_ToolApprovalRequested | WidgetEvent_ToolApproved | WidgetEvent_ToolDenied | WidgetEvent_ToolCalled | WidgetEvent_ToolResult | WidgetEvent_ToolError | WidgetEvent_Error | WidgetEvent_Cancelled | WidgetEvent_TimedOut | WidgetEvent_Finalized | WidgetEvent_Heartbeat | WidgetEvent_StateChanged | WidgetEvent_AssistantMessageDelta;
+export type WidgetEvent = WidgetEvent_UserMessage | WidgetEvent_AssistantMessage | WidgetEvent_ToolApprovalRequested | WidgetEvent_ToolApproved | WidgetEvent_ToolDenied | WidgetEvent_ToolCalled | WidgetEvent_ToolResult | WidgetEvent_ToolError | WidgetEvent_Error | WidgetEvent_Cancelled | WidgetEvent_TimedOut | WidgetEvent_Finalized | WidgetEvent_Heartbeat | WidgetEvent_StateChanged | WidgetEvent_AssistantMessageDelta | WidgetEvent_ToolElicitationRequested | WidgetEvent_ToolElicitationResponded | WidgetEvent_ToolTaskStarted | WidgetEvent_ToolTaskFinished | WidgetEvent_SubAgentStarted | WidgetEvent_SubAgentUpdated;
+/**
+ * WidgetEventOrigin names the sub-agent an event belongs to.
+ */
+export interface WidgetEventOrigin {
+    /**
+     * The sub-agent's own conversation. Pass it as the conversation id to act
+     *  on the event: approve or deny the tool call, set its content, or answer
+     *  the request for input.
+     */
+    conversationId: string;
+    /**
+     * The sub-agent's name.
+     */
+    agentName: string;
+    /**
+     * The conversation that started the sub-agent: this conversation, or
+     *  another sub-agent's.
+     */
+    parentConversationId: string;
+}
 /**
  * WidgetFinalizedEvent: the conversation's agent produced its structured
  *  output and the objective reached its terminal state. Only agents with an
@@ -446,6 +559,39 @@ export interface WidgetSessionCredentials {
     sessionExpiresAt: string;
 }
 /**
+ * WidgetSubAgentStartedEvent reports that the agent started a sub-agent. It
+ *  is sent only when the agent enables sub-agent events, so a client learns
+ *  that a sub-agent exists before any of its events arrive. The task the
+ *  sub-agent was given is not included.
+ */
+export interface WidgetSubAgentStartedEvent {
+    /**
+     * The sub-agent's own conversation: the origin.conversationId of every
+     *  event it produces.
+     */
+    conversationId: string;
+    /**
+     * The sub-agent's name.
+     */
+    agentName: string;
+}
+export type WidgetSubAgentUpdatedEventStatus = 'WIDGET_SUB_AGENT_STATUS_UNSPECIFIED' | 'WIDGET_SUB_AGENT_STATUS_PENDING' | 'WIDGET_SUB_AGENT_STATUS_RUNNING' | 'WIDGET_SUB_AGENT_STATUS_COMPLETED' | 'WIDGET_SUB_AGENT_STATUS_FAILED' | 'WIDGET_SUB_AGENT_STATUS_CANCELLED' | 'WIDGET_SUB_AGENT_STATUS_WAITING' | 'WIDGET_SUB_AGENT_STATUS_TIMED_OUT';
+/**
+ * WidgetSubAgentUpdatedEvent reports a change in a sub-agent's status. The
+ *  sub-agent's own words are not included.
+ */
+export interface WidgetSubAgentUpdatedEvent {
+    /**
+     * The sub-agent's own conversation.
+     */
+    conversationId: string;
+    /**
+     * The sub-agent's name.
+     */
+    agentName: string;
+    status: WidgetSubAgentUpdatedEventStatus;
+}
+/**
  * WidgetTimedOutEvent: the conversation timed out after inactivity. Terminal.
  */
 export interface WidgetTimedOutEvent {
@@ -477,8 +623,8 @@ export interface WidgetToolCalledEvent {
     tool: WidgetToolReference;
     /**
      * The final arguments sent to the tool, after parameter actions were
-     *  applied. Present only when an enabled matching tool set overlay opts the
-     *  tool into exposing arguments in widget sessions. Arguments are omitted
+     *  applied. Present only when an enabled matching tool set rule, or the tool
+     *  itself, opts the tool into exposing arguments in widget sessions. Arguments are omitted
      *  by default because they may contain sensitive customer data.
      */
     arguments?: Record<string, unknown>;
@@ -488,6 +634,37 @@ export interface WidgetToolCalledEvent {
  */
 export interface WidgetToolDeniedEvent {
     toolCallId: string;
+}
+/**
+ * WidgetToolElicitationRequestedEvent reports that a running tool asked for
+ *  input. The visitor answers through the respond endpoint; the tool continues
+ *  once every elicitation of the same turn has a response.
+ */
+export interface WidgetToolElicitationRequestedEvent {
+    toolCallId: string;
+    /**
+     * The request as it stood when it opened: its state is pending. Later
+     *  changes arrive as a toolElicitationResponded event, or are read from the
+     *  elicitation itself when it expires or is cancelled.
+     */
+    elicitation: WidgetElicitation;
+    tool?: WidgetToolReference;
+}
+export type WidgetToolElicitationRespondedEventAction = 'WIDGET_ELICITATION_ACTION_UNSPECIFIED' | 'WIDGET_ELICITATION_ACTION_ACCEPT' | 'WIDGET_ELICITATION_ACTION_DECLINE' | 'WIDGET_ELICITATION_ACTION_CANCEL';
+/**
+ * WidgetToolElicitationRespondedEvent records the response to an elicitation.
+ */
+export interface WidgetToolElicitationRespondedEvent {
+    toolCallId: string;
+    elicitationId: string;
+    action: WidgetToolElicitationRespondedEventAction;
+    /**
+     * The submitted input. Set only when action is
+     *  WIDGET_ELICITATION_ACTION_ACCEPT and the response was made in a widget
+     *  session of this conversation. A response made elsewhere, for example by
+     *  an operator, reports its action alone.
+     */
+    content?: Record<string, unknown>;
 }
 /**
  * WidgetToolErrorEvent reports that a tool call failed. Internal error
@@ -539,6 +716,39 @@ export interface WidgetToolResultEvent {
     content?: GoogleProtobufValue;
 }
 /**
+ * How the work ended: completed, failed, cancelled, lost or timed out.
+ */
+export type WidgetToolTaskFinishedEventState = 'WIDGET_TOOL_TASK_STATE_UNSPECIFIED' | 'WIDGET_TOOL_TASK_STATE_WORKING' | 'WIDGET_TOOL_TASK_STATE_INPUT_REQUIRED' | 'WIDGET_TOOL_TASK_STATE_COMPLETED' | 'WIDGET_TOOL_TASK_STATE_FAILED' | 'WIDGET_TOOL_TASK_STATE_CANCELLED' | 'WIDGET_TOOL_TASK_STATE_LOST' | 'WIDGET_TOOL_TASK_STATE_TIMED_OUT';
+/**
+ * WidgetToolTaskFinishedEvent reports how a tool's long-running work ended.
+ *  Work that completed is followed by the tool's toolResult event; any other
+ *  ending is followed by a toolError event.
+ */
+export interface WidgetToolTaskFinishedEvent {
+    toolCallId: string;
+    /**
+     * How the work ended: completed, failed, cancelled, lost or timed out.
+     */
+    state: WidgetToolTaskFinishedEventState;
+    tool?: WidgetToolReference;
+}
+/**
+ * WidgetToolTaskStartedEvent reports that a tool answered its call by
+ *  starting long-running work. The tool call stays open, with no result,
+ *  until a toolTaskFinished event for the same tool call arrives; that can
+ *  take minutes or days. The tool may ask for input meanwhile, which arrives
+ *  as toolElicitationRequested events.
+ */
+export interface WidgetToolTaskStartedEvent {
+    toolCallId: string;
+    /**
+     * The tool's own description of its progress when the work started. It
+     *  may be empty.
+     */
+    statusMessage?: string;
+    tool?: WidgetToolReference;
+}
+/**
  * WidgetUserMessageEvent is a message from the visitor.
  */
 export interface WidgetUserMessageEvent {
@@ -563,9 +773,17 @@ export interface WidgetEvent_UserMessage {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_AssistantMessage {
     type: 'assistantMessage';
@@ -586,9 +804,17 @@ export interface WidgetEvent_AssistantMessage {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_ToolApprovalRequested {
     type: 'toolApprovalRequested';
@@ -609,9 +835,17 @@ export interface WidgetEvent_ToolApprovalRequested {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_ToolApproved {
     type: 'toolApproved';
@@ -632,9 +866,17 @@ export interface WidgetEvent_ToolApproved {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_ToolDenied {
     type: 'toolDenied';
@@ -655,9 +897,17 @@ export interface WidgetEvent_ToolDenied {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_ToolCalled {
     type: 'toolCalled';
@@ -678,9 +928,17 @@ export interface WidgetEvent_ToolCalled {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_ToolResult {
     type: 'toolResult';
@@ -701,9 +959,17 @@ export interface WidgetEvent_ToolResult {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_ToolError {
     type: 'toolError';
@@ -724,9 +990,17 @@ export interface WidgetEvent_ToolError {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_Error {
     type: 'error';
@@ -747,9 +1021,17 @@ export interface WidgetEvent_Error {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_Cancelled {
     type: 'cancelled';
@@ -770,9 +1052,17 @@ export interface WidgetEvent_Cancelled {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_TimedOut {
     type: 'timedOut';
@@ -793,9 +1083,17 @@ export interface WidgetEvent_TimedOut {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_Finalized {
     type: 'finalized';
@@ -816,9 +1114,17 @@ export interface WidgetEvent_Finalized {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_Heartbeat {
     type: 'heartbeat';
@@ -839,9 +1145,17 @@ export interface WidgetEvent_Heartbeat {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_StateChanged {
     type: 'stateChanged';
@@ -862,9 +1176,17 @@ export interface WidgetEvent_StateChanged {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface WidgetEvent_AssistantMessageDelta {
     type: 'assistantMessageDelta';
@@ -885,9 +1207,203 @@ export interface WidgetEvent_AssistantMessageDelta {
      * The event's commit-ordered position in its conversation, starting at
      *  1. Sequences are gapless, and streams deliver events in sequence
      *  order. Unset on live-only heartbeats and assistant message deltas; a
-     *  delta's place is after the event at its afterSequence.
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
      */
     sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
+}
+export interface WidgetEvent_ToolElicitationRequested {
+    type: 'toolElicitationRequested';
+    toolElicitationRequested: WidgetToolElicitationRequestedEvent;
+    /**
+     * Unique event id (prefixed ULID). Only durable objevt_ IDs are emitted
+     *  as SSE `id:` fields and accepted as Last-Event-ID reconnect cursors.
+     *  Transient heartbeats (hb_) and text deltas (dlt_) carry their IDs in
+     *  this payload only.
+     */
+    id: string;
+    /**
+     * The conversation this event belongs to.
+     */
+    conversationId: string;
+    createdAt: string;
+    /**
+     * The event's commit-ordered position in its conversation, starting at
+     *  1. Sequences are gapless, and streams deliver events in sequence
+     *  order. Unset on live-only heartbeats and assistant message deltas; a
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
+     */
+    sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
+}
+export interface WidgetEvent_ToolElicitationResponded {
+    type: 'toolElicitationResponded';
+    toolElicitationResponded: WidgetToolElicitationRespondedEvent;
+    /**
+     * Unique event id (prefixed ULID). Only durable objevt_ IDs are emitted
+     *  as SSE `id:` fields and accepted as Last-Event-ID reconnect cursors.
+     *  Transient heartbeats (hb_) and text deltas (dlt_) carry their IDs in
+     *  this payload only.
+     */
+    id: string;
+    /**
+     * The conversation this event belongs to.
+     */
+    conversationId: string;
+    createdAt: string;
+    /**
+     * The event's commit-ordered position in its conversation, starting at
+     *  1. Sequences are gapless, and streams deliver events in sequence
+     *  order. Unset on live-only heartbeats and assistant message deltas; a
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
+     */
+    sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
+}
+export interface WidgetEvent_ToolTaskStarted {
+    type: 'toolTaskStarted';
+    toolTaskStarted: WidgetToolTaskStartedEvent;
+    /**
+     * Unique event id (prefixed ULID). Only durable objevt_ IDs are emitted
+     *  as SSE `id:` fields and accepted as Last-Event-ID reconnect cursors.
+     *  Transient heartbeats (hb_) and text deltas (dlt_) carry their IDs in
+     *  this payload only.
+     */
+    id: string;
+    /**
+     * The conversation this event belongs to.
+     */
+    conversationId: string;
+    createdAt: string;
+    /**
+     * The event's commit-ordered position in its conversation, starting at
+     *  1. Sequences are gapless, and streams deliver events in sequence
+     *  order. Unset on live-only heartbeats and assistant message deltas; a
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
+     */
+    sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
+}
+export interface WidgetEvent_ToolTaskFinished {
+    type: 'toolTaskFinished';
+    toolTaskFinished: WidgetToolTaskFinishedEvent;
+    /**
+     * Unique event id (prefixed ULID). Only durable objevt_ IDs are emitted
+     *  as SSE `id:` fields and accepted as Last-Event-ID reconnect cursors.
+     *  Transient heartbeats (hb_) and text deltas (dlt_) carry their IDs in
+     *  this payload only.
+     */
+    id: string;
+    /**
+     * The conversation this event belongs to.
+     */
+    conversationId: string;
+    createdAt: string;
+    /**
+     * The event's commit-ordered position in its conversation, starting at
+     *  1. Sequences are gapless, and streams deliver events in sequence
+     *  order. Unset on live-only heartbeats and assistant message deltas; a
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
+     */
+    sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
+}
+export interface WidgetEvent_SubAgentStarted {
+    type: 'subAgentStarted';
+    subAgentStarted: WidgetSubAgentStartedEvent;
+    /**
+     * Unique event id (prefixed ULID). Only durable objevt_ IDs are emitted
+     *  as SSE `id:` fields and accepted as Last-Event-ID reconnect cursors.
+     *  Transient heartbeats (hb_) and text deltas (dlt_) carry their IDs in
+     *  this payload only.
+     */
+    id: string;
+    /**
+     * The conversation this event belongs to.
+     */
+    conversationId: string;
+    createdAt: string;
+    /**
+     * The event's commit-ordered position in its conversation, starting at
+     *  1. Sequences are gapless, and streams deliver events in sequence
+     *  order. Unset on live-only heartbeats and assistant message deltas; a
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
+     */
+    sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
+}
+export interface WidgetEvent_SubAgentUpdated {
+    type: 'subAgentUpdated';
+    subAgentUpdated: WidgetSubAgentUpdatedEvent;
+    /**
+     * Unique event id (prefixed ULID). Only durable objevt_ IDs are emitted
+     *  as SSE `id:` fields and accepted as Last-Event-ID reconnect cursors.
+     *  Transient heartbeats (hb_) and text deltas (dlt_) carry their IDs in
+     *  this payload only.
+     */
+    id: string;
+    /**
+     * The conversation this event belongs to.
+     */
+    conversationId: string;
+    createdAt: string;
+    /**
+     * The event's commit-ordered position in its conversation, starting at
+     *  1. Sequences are gapless, and streams deliver events in sequence
+     *  order. Unset on live-only heartbeats and assistant message deltas; a
+     *  delta's place is after the event at its afterSequence. Also unset on an
+     *  event with an origin: a sub-agent's event has no position in this
+     *  conversation's own sequence, and its place is where it arrives.
+     */
+    sequence?: number;
+    /**
+     * Set only when the event belongs to a sub-agent of this conversation
+     *  rather than to the conversation itself. Sub-agent events appear only
+     *  when the conversation's agent enables them.
+     */
+    origin?: WidgetEventOrigin;
 }
 export interface ContinueConversationResponse_Event {
     type: 'event';
@@ -919,5 +1435,10 @@ export interface WidgetSessionErrorInfo {
      */
     metadata?: Record<string, string>;
 }
+export type WidgetConversationServiceListElicitationsState = 'WIDGET_ELICITATION_STATE_UNSPECIFIED' | 'WIDGET_ELICITATION_STATE_CREATED' | 'WIDGET_ELICITATION_STATE_PENDING' | 'WIDGET_ELICITATION_STATE_RESPONDED' | 'WIDGET_ELICITATION_STATE_EXPIRED' | 'WIDGET_ELICITATION_STATE_CANCELLED';
+/**
+ * The responder's choice.
+ */
+export type RespondToElicitationRequestAction2 = 'WIDGET_ELICITATION_ACTION_UNSPECIFIED' | 'WIDGET_ELICITATION_ACTION_ACCEPT' | 'WIDGET_ELICITATION_ACTION_DECLINE' | 'WIDGET_ELICITATION_ACTION_CANCEL';
 export type WidgetConversationServiceListQueuedMessagesState = 'STATE_UNSPECIFIED' | 'STATE_QUEUED' | 'STATE_SENT' | 'STATE_REMOVED' | 'STATE_DISCARDED';
 //# sourceMappingURL=types.d.ts.map

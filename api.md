@@ -29,6 +29,21 @@ Get a conversation
 ```ts
 client.conversations.retrieve(id: string, options?: RequestOptions): APIPromise<WidgetConversation>
 ```
+List a conversation's elicitations
+
+```ts
+client.conversations.listElicitations(id: string, params?: ConversationListElicitationsParams, options?: RequestOptions): Promise<Page<WidgetElicitation>>
+```
+Get an elicitation
+
+```ts
+client.conversations.retrieveElicitation(id: string, params: ConversationRetrieveElicitationParams, options?: RequestOptions): APIPromise<WidgetElicitation>
+```
+Respond to an elicitation
+
+```ts
+client.conversations.respondToElicitation(id: string, params: ConversationRespondToElicitationParams, options?: RequestOptions): APIPromise<WidgetElicitation>
+```
 List conversation events
 
 ```ts

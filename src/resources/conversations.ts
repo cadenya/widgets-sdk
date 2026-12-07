@@ -3,7 +3,7 @@
 import { HttpClient, RequestOptions, RequestSpec, APIPromise, pathSegment, snapshotParams } from '../core/http.js';
 import { Page } from '../core/pagination.js';
 import { Stream } from '../core/sse.js';
-import type { ClientTools, ContinueConversationResponse, ListConversationEventsResponse, ListConversationsResponse, ListQueuedMessagesResponse, WidgetConversation, WidgetConversationServiceListQueuedMessagesState, WidgetEvent, WidgetQueuedMessage } from '../types.js';
+import type { ClientTools, ContinueConversationResponse, ListConversationEventsResponse, ListConversationsResponse, ListElicitationsResponse, ListQueuedMessagesResponse, RespondToElicitationRequestAction2, WidgetConversation, WidgetConversationServiceListElicitationsState, WidgetConversationServiceListQueuedMessagesState, WidgetElicitation, WidgetEvent, WidgetQueuedMessage } from '../types.js';
 
 export interface ConversationListParams {
   /**
@@ -29,6 +29,50 @@ export interface ConversationCreateParams {
    *  result with SetToolCallContent.
    */
   clientTools?: ClientTools;
+}
+
+export interface ConversationListElicitationsParams {
+  /**
+   * Maximum number of results to return.
+   */
+  limit?: number;
+  /**
+   * Pagination cursor from previous response.
+   */
+  cursor?: string;
+  /**
+   * Only return elicitations in this state. When unset, elicitations in
+   *  every state are returned.
+   */
+  state?: WidgetConversationServiceListElicitationsState;
+  /**
+   * Only return the elicitations of this tool call.
+   */
+  toolCallId?: string;
+}
+
+export interface ConversationRetrieveElicitationParams {
+  /**
+   * The elicitation to retrieve.
+   */
+  elicitationId: string;
+}
+
+export interface ConversationRespondToElicitationParams {
+  /**
+   * The elicitation to respond to, from the toolElicitationRequested event.
+   */
+  elicitationId: string;
+  /**
+   * The responder's choice.
+   */
+  action: RespondToElicitationRequestAction2;
+  /**
+   * The input to submit. Required when action is
+   *  WIDGET_ELICITATION_ACTION_ACCEPT and must match the elicitation's
+   *  requested schema. Must be unset for any other action.
+   */
+  content?: Record<string, unknown>;
 }
 
 export interface ConversationListEventsParams {
@@ -170,6 +214,51 @@ export class Conversations {
   retrieve(id: string, options?: RequestOptions): APIPromise<WidgetConversation> {
     return this._client.requestAPI<WidgetConversation>(() => {
       return { method: 'GET', path: `/v1/conversations/${pathSegment('id', id)}` };
+    }, options);
+  }
+
+  /**
+   * List a conversation's elicitations
+   * 
+   * @example
+   * ```ts
+   * const page = await client.conversations.listElicitations('_123');
+   * for await (const item of page) {
+   *   // auto-fetches every page
+   * }
+   * ```
+   */
+  async listElicitations(id: string, params?: ConversationListElicitationsParams, options?: RequestOptions): Promise<Page<WidgetElicitation>> {
+    const _base = snapshotParams(params);
+    const response = await this._client.request<ListElicitationsResponse>({ method: 'GET', path: `/v1/conversations/${pathSegment('id', id)}/elicitations`, query: { limit: params?.limit, cursor: params?.cursor, state: params?.state, toolCallId: params?.toolCallId } }, options);
+    return new Page(response.items ?? [], response.pagination?.nextCursor, (cursor) => this.listElicitations(id, { ..._base, cursor: cursor }, options));
+  }
+
+  /**
+   * Get an elicitation
+   * 
+   * @example
+   * ```ts
+   * const widgetElicitation = await client.conversations.retrieveElicitation('_123', { elicitationId: 'elicitation_123' });
+   * ```
+   */
+  retrieveElicitation(id: string, params: ConversationRetrieveElicitationParams, options?: RequestOptions): APIPromise<WidgetElicitation> {
+    return this._client.requestAPI<WidgetElicitation>(() => {
+      return { method: 'GET', path: `/v1/conversations/${pathSegment('id', id)}/elicitations/${pathSegment('elicitationId', params.elicitationId)}` };
+    }, options);
+  }
+
+  /**
+   * Respond to an elicitation
+   * 
+   * @example
+   * ```ts
+   * const widgetElicitation = await client.conversations.respondToElicitation('_123', { elicitationId: 'elicitation_123', action: 'WIDGET_ELICITATION_ACTION_ACCEPT' });
+   * ```
+   */
+  respondToElicitation(id: string, params: ConversationRespondToElicitationParams, options?: RequestOptions): APIPromise<WidgetElicitation> {
+    return this._client.requestAPI<WidgetElicitation>(() => {
+      return { method: 'POST', path: `/v1/conversations/${pathSegment('id', id)}/elicitations/${pathSegment('elicitationId', params.elicitationId)}:respond`, body: { action: params.action, content: params.content } };
     }, options);
   }
 
