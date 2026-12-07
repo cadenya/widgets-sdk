@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/cadenya/widgets-sdk/compare/v1.6.0...v1.7.0) (2026-12-07)
+
+
+### Features
+
+* elicitations, tool tasks and sub-agent events on conversations ([27f35af](https://github.com/cadenya/widgets-sdk/commit/27f35afaf42264ed57c0560b4275c3f4cc14b748))
+
 ## [1.6.0](https://github.com/cadenya/widgets-sdk/compare/v1.4.0...v1.6.0) (2026-10-28)
 
 
